@@ -1,2 +1,263 @@
-# Homelab
-Chaotic Homelab reference information, backups, scripts, Obsidian backups, and any referenced documentation and change information for about my homelab.
+# Homelab — Reference Data Sheet
+
+A self-hosted infrastructure, security and AI platform that I designed, built and run at home. It spans 10 machines, from mini PCs to two dual-Xeon rack servers. It hosts a private AI assistant on local GPUs, a SIEM and monitoring stack, an isolated red-team lab, and Terraform-managed security baselines in AWS, Azure and GCP.
+
+This page summarizes the hardware, the architecture, and the engineering and security practices behind them. Internal addresses, hostnames of personal devices and credentials are deliberately left out.
+
+*Last updated: December 2026*
+
+---
+
+## At a glance
+
+| | |
+|---|---|
+| **Machines** | 10: 6 Ubuntu servers, 2 Proxmox VE hypervisors, 1 TrueNAS SCALE NAS, 1 Windows workstation |
+| **Compute** | ≈ 146 CPU cores, ≈ 1.7 TB RAM in total (the two rack servers have 768 GB each) |
+| **GPUs** | 2× NVIDIA RTX 3090 (48 GB VRAM in total) for local AI inference |
+| **Storage** | ≈ 28 TB raw across NVMe, SATA SSD and HDD; ZFS on the NAS and both hypervisors |
+| **Containers** | ≈ 70 Docker containers in production across 6 hosts |
+| **Virtual machines** | 6-VM isolated red-team lab (OPNsense, Kali, Metasploitable, attack tooling, targets, CPU inference) |
+| **Security monitoring** | Wazuh SIEM with 13 agents, vulnerability detection, file integrity monitoring and custom rules |
+| **Availability monitoring** | Uptime Kuma (28 checks), Beszel, and a custom System Monitor with live power draw |
+| **Automation** | n8n workflows for alert triage, heartbeats, security news, approvals and cloud alert intake |
+| **Cloud** | Terraform security baselines for AWS, Azure and GCP with CI (tflint, Checkov) |
+| **Power** | ≈ 280 W at the wall with the rack servers off, ≈ 540 W with one on |
+
+---
+
+## Skills demonstrated
+
+| Area | What this lab shows |
+|---|---|
+| **Linux systems administration** | Ubuntu 26.04 fleet, systemd units and timers, unattended updates with conditional reboots, nftables, rsyslog, logrotate, LVM |
+| **Virtualization** | Proxmox VE on enterprise rack servers, ZFS pools (mirrors and hot spare), VLAN-aware internal bridges, Proxmox firewall, out-of-band management over the BMC (Redfish) |
+| **Networking** | Segmented lab VLANs behind OPNsense, default-deny routing, reverse proxies with TLS everywhere, split DNS workaround, encrypted DNS (DoT/DoH), WireGuard remote access |
+| **Security engineering** | Defense in depth, host firewalls, SIEM tuning, hardening reviews, least-privilege service accounts, MFA, secrets handling, risk-ranked remediation |
+| **Offensive security** | Isolated red-team lab for penetration testing and AI red-teaming (garak, promptfoo, PyRIT, PentAGI) |
+| **Containers** | Docker Compose stacks, socket-proxy isolation, health checks, image pinning and rollback by tag |
+| **AI / ML infrastructure** | Self-hosted LLMs on Ollama, an LLM gateway with per-app keys and fallbacks, observability with Langfuse, RAG over a document library, OCR, speech-to-text and text-to-speech, MCP tool servers |
+| **Cloud and IaC** | Terraform for AWS, Azure and GCP; CloudTrail, Config, Azure Policy, org policies; budget kill switches; CI with tflint and Checkov |
+| **Automation** | n8n workflows with human-in-the-loop approvals over Discord, scheduled jobs, webhook integrations |
+| **Operations** | Documentation-first change management with a revert step for every change, backups, monitoring and alerting, capacity and power planning |
+
+---
+
+## Hardware
+
+| Machine | Role | Platform | CPU | RAM | GPU | Storage |
+|---|---|---|---|---|---|---|
+| **chaoticserver** | Hub: reverse proxy, AI assistant, automation, gateways | Beelink SER mini PC | Ryzen 7 6800U (8C/16T) | 32 GB LPDDR5 | Radeon 680M | 1 TB NVMe |
+| **chaoticserver2** | AI side services: document library, deep research, news | Beelink SER mini PC | Ryzen 7 6800U (8C/16T) | 32 GB LPDDR5 | Radeon 680M | 1 TB NVMe |
+| **chaoticserver3** | Hub standby, LLM observability, IaC workstation, remote-access node | Dell OptiPlex 5060 Micro | Core i5-8500T (6C) | 32 GB | UHD 630 | 1 TB NVMe |
+| **chaoticserver4** | Monitoring and security (SIEM) | Dell OptiPlex 3080 Micro | Core i5-10500T (6C/12T) | 16 GB | UHD 630 | 256 GB NVMe |
+| **chaoticai** | GPU node 1: the assistant's main model | X99 workstation | Xeon E5-2680 v3 (12C/24T) | 32 GB DDR4 | RTX 3090 24 GB | 256 GB NVMe |
+| **chaoticai2** | GPU node 2: every other model, OCR, voice | X370 workstation | Ryzen 7 3700X (8C/16T) | 24 GB DDR4 | RTX 3090 24 GB | 2 TB NVMe |
+| **truenas** | NAS: shares, document vault, backups | Dell OptiPlex 3080 Micro | Core i5-10500T (6C/12T) | 24 GB | UHD 630 | 4 TB NVMe (ZFS) + boot SSD |
+| **pve** | Hypervisor: isolated red-team lab | Nutanix NX-UDT-1NL3-G6 (Supermicro X11DPU) | 2× Xeon Gold 6148 (40C/80T) | 768 GB DDR4 ECC | — | 2× SSD mirror + 3 HDD (ZFS) |
+| **chaoticprime** | Hypervisor: future workloads and NAS replication target | Nutanix NX-UDT-1NL3-G6 (Supermicro X11DPU) | 2× Xeon Gold 6148 (40C/80T) | 768 GB DDR4 ECC | 2× Tesla K40c | 14 drives: SSD mirror + 12× 1 TB HDD in ZFS (mirrors, hot spare) |
+| **chaoticrig** | Admin workstation | MSI B550M | Ryzen 9 5900X (12C/24T) | 32 GB DDR4 | RX 6650 XT 8 GB | 2.3 TB NVMe/SSD |
+
+The rack servers power themselves off after two idle hours and are woken on demand through their BMCs, which keeps the always-on draw near 280 W.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart TB
+  subgraph Users["Admin devices"]
+    U["Browsers · Claude Code"]
+  end
+
+  subgraph Hub["chaoticserver · hub"]
+    CADDY["Caddy reverse proxy<br/>TLS for every service"]
+    JARVIS["AI assistant (Hermes agent)<br/>web UI · Discord bot · voice"]
+    LLM["LiteLLM gateway<br/>per-app keys · fallbacks"]
+    MCP["ContextForge MCP gateway<br/>scoped tool access"]
+    N8N["n8n automation<br/>alert triage · approvals"]
+    SEARX["SearXNG search"]
+  end
+
+  subgraph GPU1["chaoticai · RTX 3090"]
+    M1["Main assistant model"]
+  end
+
+  subgraph GPU2["chaoticai2 · RTX 3090"]
+    M2["Helper, vision, embedding,<br/>OCR, coding, research models"]
+    VOICE["Whisper STT · Kokoro TTS<br/>reranker"]
+  end
+
+  subgraph S2["chaoticserver2 · AI services"]
+    LIB["Document library (RAG)"]
+    RES["Deep research service"]
+    NEWS["News service"]
+  end
+
+  subgraph S3["chaoticserver3"]
+    LF["Langfuse LLM tracing"]
+    TF["Terraform · cloud CLIs"]
+    STBY["Hub standby copy"]
+  end
+
+  subgraph S4["chaoticserver4 · monitoring + security"]
+    WAZ["Wazuh SIEM"]
+    KUMA["Uptime Kuma"]
+    SYSMON["System Monitor<br/>incl. power draw"]
+  end
+
+  NAS["TrueNAS · ZFS<br/>shares · vault · backups"]
+
+  subgraph PVE["pve · Proxmox"]
+    OPN["OPNsense router<br/>default-deny to home LAN"]
+    LAB["Lab VLANs: Kali · attack tools<br/>targets · Metasploitable · CPU LLM"]
+    OPN --- LAB
+  end
+
+  CLOUD["AWS · Azure · GCP<br/>security baselines"]
+  DISCORD["Discord<br/>alerts and approvals"]
+
+  U --> CADDY
+  CADDY --> JARVIS
+  JARVIS --> LLM
+  LLM --> M1
+  LLM --> M2
+  LLM -. traces .-> LF
+  JARVIS --> VOICE
+  JARVIS --> MCP
+  MCP --> LIB
+  MCP --> RES
+  LIB --> M2
+  RES --> M2
+  RES --> NAS
+  LIB --> NAS
+  WAZ -- "level 10+ alerts" --> N8N
+  N8N --> DISCORD
+  KUMA --> DISCORD
+  N8N -- "pulls alerts" --> CLOUD
+  TF -- "plan / apply" --> CLOUD
+  NAS -- "syslog" --> WAZ
+```
+
+### Design principles
+
+1. **Nothing is published to the internet.** Every connection starts from inside the network. Cloud alerts are *pulled* into the lab, not pushed in. Remote access goes through a single WireGuard (Tailscale) node.
+2. **TLS everywhere on the LAN.** Every service sits behind a Caddy reverse proxy with a wildcard Let's Encrypt certificate (DNS-01 challenge), and the services themselves listen only on localhost.
+3. **One door to each capability.** Apps reach models only through the LiteLLM gateway, each with its own key, and reach tools only through the MCP gateway, each with its own scoped token.
+4. **GPU isolation by role.** One GPU serves only the assistant's main model, so background jobs can never evict it. Everything else shares the second GPU.
+5. **Attack tooling never touches the home network.** The red-team lab lives on an internal-only bridge behind its own firewall VM.
+6. **Monitoring lives outside the hub.** Uptime Kuma and Wazuh run on a separate machine and alert directly, so a hub outage still gets reported.
+7. **Every change is reversible.** Backups before edits, tagged images before upgrades, database dumps before migrations, and a logged revert step for every change.
+
+---
+
+## Security
+
+### Layers
+
+| Layer | Controls |
+|---|---|
+| **Perimeter** | No inbound port forwarding. One remote-access node. Encrypted DNS (DNS over TLS / HTTPS). |
+| **Network** | nftables host firewall on every Linux server: SSH and agent ports only from an allow list of servers and admin devices, no unsolicited inbound IPv6. Proxmox firewall on the hypervisor. Reverse-proxy allow lists that answer 403 to unknown addresses. |
+| **Lab isolation** | Red-team VLANs behind OPNsense with default-deny to the home LAN. Lab internet is off except during updates. |
+| **Identity and access** | Key-only SSH. A dedicated automation account with its own key. TOTP on the hypervisor's root account. Unused default accounts removed. Read-only API keys for monitoring integrations. |
+| **Container security** | Monitoring agents reach Docker through a read-only socket proxy (no write or exec API). Only root may use the proxy port. |
+| **AI safety** | The assistant has no infrastructure write tools. Actions that change systems require approval in Discord. Per-app model keys, so each app's usage is separate and revocable. |
+| **Detection** | Wazuh on every server and the hypervisor: log analysis, file integrity monitoring, rootcheck, SCA benchmarks and vulnerability detection. NAS logs are relayed into Wazuh through rsyslog. A custom rule group removes routine noise so real alerts stand out. |
+| **Response** | Level 10+ alerts go to n8n, which triages them with a local model and posts them to Discord with approve / deny actions. Each decision is written to an audit table. |
+| **Patching** | Nightly unattended upgrades with conditional reboots on every Ubuntu server. Nightly security updates on the hypervisor. An automated vulnerability feed watch (NVD, CISA KEV, GitHub advisories). |
+| **Secrets** | Secrets stay in root-only files and a GPG-encrypted password store, never in docs or chat logs. Credentials are entered interactively, not passed on the command line. |
+| **Data protection** | ZFS with hourly and daily snapshots, scheduled SMART tests and scrubs. Nightly versioned backups of the documentation and vault. A standby copy of the hub. |
+
+### Security review process
+
+I run periodic full reviews of the lab and rank the findings High, Medium or Low. In the most recent one, every High and Medium item that could be fixed in software was closed the same day, each with a documented rollback. Highlights:
+
+- Built and rolled out a host firewall to six servers one at a time, each behind a dead-man's-switch rollback timer, and tested it from an unlisted address to prove it blocks what it should.
+- Found that the hypervisor's default firewall still trusted the whole LAN through an automatic management set, and narrowed it.
+- Put the monitoring agents' Docker access behind a read-only proxy and confirmed that write calls are refused.
+- Tuned the SIEM: cut routine alert volume sharply while keeping detections for unexpected logins and policy denials, each checked with `wazuh-logtest`.
+- Traced a "trojaned binary" alert to false positives from new Rust-based coreutils and suppressed exactly those, without disabling the check.
+- Built a syslog relay after finding that the SIEM couldn't parse the NAS's RFC 5424 log format.
+
+---
+
+## Offensive security lab
+
+An isolated red-team range on the `pve` hypervisor:
+
+| VM | Purpose |
+|---|---|
+| **OPNsense** | Lab router and firewall; DHCP and DNS for the lab VLANs; default-deny to the home network |
+| **Kali Linux** | Manual penetration testing |
+| **attack-tools** | Docker host for AI red-team tooling: garak, promptfoo, PyRIT, PentAGI |
+| **targets** | Deliberately vulnerable apps (OWASP Juice Shop, DVWA) |
+| **Metasploitable** | Classic vulnerable target |
+| **cpu-ollama** | CPU-hosted LLMs as targets for prompt injection and jailbreak testing |
+
+The attack, target and AI networks are separate VLANs (10.66.x.0/24) on a bridge with no physical port. The only path out is through OPNsense. The lab VMs report to the SIEM like every other host.
+
+---
+
+## AI platform
+
+A private assistant ("Jarvis") that runs entirely on local hardware:
+
+- **Models:** open-weight models on Ollama across the two RTX 3090s, covering chat, vision, embeddings, OCR, coding and long-form research. A CPU fallback runs on the hub.
+- **Gateway:** LiteLLM routes requests by alias, with per-app keys, fallback chains and Langfuse tracing.
+- **Tools:** a ContextForge MCP gateway federates the tool servers (homelab status, science and math, document library, research, automation, read-only NAS and SIEM queries). Each client gets a scoped token.
+- **Document library:** OCR and embedding of a book collection into a vector database, with semantic search and a reranker.
+- **Deep research:** a multi-step research service that searches the web and the library and writes cited reports to the NAS, plus a weekly digest.
+- **Voice:** Whisper speech-to-text and Kokoro text-to-speech for the web UI and the Discord bot.
+- **AI-assisted operations:** Claude Code manages the lab through the same MCP gateway, with read-only infrastructure tools and approval rules for anything that changes a system.
+
+---
+
+## Monitoring and operations
+
+| Tool | Purpose |
+|---|---|
+| **Wazuh** | SIEM, file integrity, vulnerability detection, compliance checks |
+| **Uptime Kuma** | 28 HTTP, TCP and SSH checks with direct Discord alerts |
+| **Beszel** | Per-host resource history |
+| **System Monitor** | Custom dashboard with live CPU, RAM, disk, network, GPU and power for every host |
+| **n8n** | Heartbeats from every host, alert triage, weather and security-news briefings, container update watch |
+| **Langfuse** | Traces and cost tracking for every model call |
+
+**Routine operations**
+- 04:00: nightly patching, with a reboot only when an update needs one.
+- 05:00–05:45: nightly documentation snapshot and versioned backup to the NAS.
+- Daily: wildcard certificate distributed from the hub; standby copy of the hub refreshed.
+- On demand: rack servers powered over Redfish through their BMCs.
+
+---
+
+## Cloud security baselines
+
+Free-tier security baselines, all in Terraform with CI (fmt, validate, tflint, Checkov):
+
+| Repository | Highlights |
+|---|---|
+| [aws-security-baseline](https://github.com/jj202rox/aws-security-baseline) | CloudTrail, AWS Config, EventBridge security alerts → SNS/SQS, budget with an automatic kill switch |
+| [azure-security-baseline](https://github.com/jj202rox/azure-security-baseline) | Activity Log → Log Analytics (with a daily cap), Azure Policy guardrails, Activity Log alerts, Defender on the free tier, budget |
+| [gcp-security-baseline](https://github.com/jj202rox/gcp-security-baseline) | Audit log archive, org policy guardrails, Pub/Sub security alerts, billing kill switch |
+
+Cloud alerts reach the homelab by pull: an n8n workflow reads the AWS queue and the Azure Alerts API every minute and sends each alert through the same triage-and-approval flow as the SIEM. End-to-end alert tests: about 40 seconds for AWS and about 9 minutes for Azure.
+
+---
+
+## How it's run
+
+- **Documentation first.** Every machine has a doc covering its role, configuration, checks and revert steps. A change log records every change with its date, machine and rollback.
+- **Phased rollouts.** Big changes are planned in phases with baselines captured before and checks after each phase.
+- **Safe rollouts for risky changes.** Firewall and access changes go one host at a time, behind an automatic rollback timer, and are tested from both an allowed and an unlisted address.
+- **Cost discipline.** Cloud work stays inside free tiers and credits, with budgets and kill switches.
+
+---
+
+## Roadmap
+
+- Mirror the NAS pool and replicate it to the second rack server; add a UPS.
+- Move the home network to a VLAN-capable router to segment IoT and lab traffic further.
+- Build an Active Directory range inside the red-team lab.
+- Put the second rack server's GPU and storage to work.
