@@ -19,10 +19,12 @@ This page summarizes the hardware, the architecture, and the engineering and sec
 | **Containers** | ≈ 70 Docker containers in production across 6 hosts |
 | **Virtual machines** | 6-VM isolated red-team lab (OPNsense, Kali, Metasploitable, attack tooling, targets, CPU inference) |
 | **Security monitoring** | Wazuh SIEM with 13 agents, vulnerability detection, file integrity monitoring and custom rules |
-| **Availability monitoring** | Uptime Kuma (28 checks), Beszel, and a custom System Monitor with live power draw |
+| **Availability monitoring** | Uptime Kuma (30 checks), Beszel, and a custom System Monitor with live power draw |
+| **Single sign-on** | Authentik with mandatory MFA in front of, or built into, nearly every web app |
+| **Backups** | Encrypted, append-only restic backups of 8 hosts, nightly while they are on, mirrored to the NAS; weekly NAS replica on a second machine; restores tested |
 | **Automation** | n8n workflows for alert triage, heartbeats, security news, approvals and cloud alert intake |
 | **Cloud** | Terraform security baselines for AWS, Azure and GCP with CI (tflint, Checkov) |
-| **Power** | ≈ 280 W at the wall with the rack servers off, ≈ 540 W with one on |
+| **Power** | ≈ 280 W at the wall with the rack servers off, ≈ 470–560 W with one on |
 
 ---
 
@@ -33,13 +35,15 @@ This page summarizes the hardware, the architecture, and the engineering and sec
 | **Linux systems administration** | Ubuntu 26.04 fleet, systemd units and timers, unattended updates with conditional reboots, nftables, rsyslog, logrotate, LVM |
 | **Virtualization** | Proxmox VE on enterprise rack servers, ZFS pools (mirrors and hot spare), VLAN-aware internal bridges, Proxmox firewall, out-of-band management over the BMC (Redfish) |
 | **Networking** | Segmented lab VLANs behind OPNsense, default-deny routing, reverse proxies with TLS everywhere, split DNS workaround, encrypted DNS (DoT/DoH), WireGuard remote access |
-| **Security engineering** | Defense in depth, host firewalls, SIEM tuning, hardening reviews, least-privilege service accounts, MFA, secrets handling, risk-ranked remediation |
+| **Security engineering** | Defense in depth, host firewalls, SIEM tuning, hardening reviews, least-privilege service accounts, secrets handling, risk-ranked remediation |
+| **Identity** | Single sign-on with Authentik: OpenID Connect, forward authentication at the reverse proxy, group-based access, MFA with TOTP and WebAuthn |
+| **Detection engineering** | Purple-team tests mapped to MITRE ATT&CK, custom Wazuh rules, auditd, realtime file monitoring |
 | **Offensive security** | Isolated red-team lab for penetration testing and AI red-teaming (garak, promptfoo, PyRIT, PentAGI) |
 | **Containers** | Docker Compose stacks, socket-proxy isolation, health checks, image pinning and rollback by tag |
 | **AI / ML infrastructure** | Self-hosted LLMs on Ollama, an LLM gateway with per-app keys and fallbacks, observability with Langfuse, RAG over a document library, OCR, speech-to-text and text-to-speech, MCP tool servers |
 | **Cloud and IaC** | Terraform for AWS, Azure and GCP; CloudTrail, Config, Azure Policy, org policies; budget kill switches; CI with tflint and Checkov |
 | **Automation** | n8n workflows with human-in-the-loop approvals over Discord, scheduled jobs, webhook integrations |
-| **Operations** | Documentation-first change management with a revert step for every change, backups, monitoring and alerting, capacity and power planning |
+| **Operations** | Documentation-first change management with a revert step for every change, tested backups and a restore runbook, monitoring and alerting, capacity and power planning |
 
 ---
 
@@ -55,10 +59,10 @@ This page summarizes the hardware, the architecture, and the engineering and sec
 | **chaoticai2** | GPU node 2: every other model, OCR, voice | X370 workstation | Ryzen 7 3700X (8C/16T) | 24 GB DDR4 | RTX 3090 24 GB | 2 TB NVMe |
 | **truenas** | NAS: shares, document vault, backups | Dell OptiPlex 3080 Micro | Core i5-10500T (6C/12T) | 24 GB | UHD 630 | 4 TB NVMe (ZFS) + boot SSD |
 | **pve** | Hypervisor: isolated red-team lab | Nutanix NX-UDT-1NL3-G6 (Supermicro X11DPU) | 2× Xeon Gold 6148 (40C/80T) | 768 GB DDR4 ECC | — | 2× SSD mirror + 3 HDD (ZFS) |
-| **chaoticprime** | Hypervisor: future workloads and NAS replication target | Nutanix NX-UDT-1NL3-G6 (Supermicro X11DPU) | 2× Xeon Gold 6148 (40C/80T) | 768 GB DDR4 ECC | 2× Tesla K40c | 14 drives: SSD mirror + 12× 1 TB HDD in ZFS (mirrors, hot spare) |
+| **chaoticprime** | Hypervisor: NAS replica target, future workloads | Nutanix NX-UDT-1NL3-G6 (Supermicro X11DPU) | 2× Xeon Gold 6148 (40C/80T) | 768 GB DDR4 ECC | 2× Tesla K40c | 14 drives: SSD mirror + 12× 1 TB HDD in ZFS (mirrors, hot spare) |
 | **chaoticrig** | Admin workstation | MSI B550M | Ryzen 9 5900X (12C/24T) | 32 GB DDR4 | RX 6650 XT 8 GB | 2.3 TB NVMe/SSD |
 
-The rack servers power themselves off after two idle hours and are woken on demand through their BMCs, which keeps the always-on draw near 280 W.
+The rack servers power themselves off after two idle hours and are woken on demand through their BMCs, which keeps the always-on draw near 280 W. Tuning their CPU power settings cut each server's idle draw by about 30%, from 401 W to 283 W on one and from 269 W to 193 W on the other.
 
 ---
 
@@ -71,6 +75,7 @@ flowchart TB
   end
 
   subgraph Hub["chaoticserver · hub"]
+    AUTH["Authentik<br/>single sign-on · MFA"]
     CADDY["Caddy reverse proxy<br/>TLS for every service"]
     JARVIS["AI assistant (Hermes agent)<br/>web UI · Discord bot · voice"]
     LLM["LiteLLM gateway<br/>per-app keys · fallbacks"]
@@ -114,10 +119,13 @@ flowchart TB
     OPN --- LAB
   end
 
+  PRIME["chaoticprime · Proxmox<br/>encrypted weekly NAS replica"]
+
   CLOUD["AWS · Azure · GCP<br/>security baselines"]
   DISCORD["Discord<br/>alerts and approvals"]
 
   U --> CADDY
+  CADDY -- "checks login" --> AUTH
   CADDY --> JARVIS
   JARVIS --> LLM
   LLM --> M1
@@ -137,6 +145,7 @@ flowchart TB
   N8N -- "pulls alerts" --> CLOUD
   TF -- "plan / apply" --> CLOUD
   NAS -- "syslog" --> WAZ
+  NAS -- "weekly copy" --> PRIME
 ```
 
 ### Design principles
@@ -146,7 +155,7 @@ flowchart TB
 3. **One door to each capability.** Apps reach models only through the LiteLLM gateway, each with its own key, and reach tools only through the MCP gateway, each with its own scoped token.
 4. **GPU isolation by role.** One GPU serves only the assistant's main model, so background jobs can never evict it. Everything else shares the second GPU.
 5. **Attack tooling never touches the home network.** The red-team lab lives on an internal-only bridge behind its own firewall VM.
-6. **Monitoring lives outside the hub.** Uptime Kuma and Wazuh run on a separate machine and alert directly, so a hub outage still gets reported.
+6. **Monitoring lives outside the hub.** Uptime Kuma and Wazuh run on a separate machine and alert directly, so a hub outage still gets reported. Uptime Kuma is kept out of single sign-on for the same reason.
 7. **Every change is reversible.** Backups before edits, tagged images before upgrades, database dumps before migrations, and a logged revert step for every change.
 
 ---
@@ -160,14 +169,15 @@ flowchart TB
 | **Perimeter** | No inbound port forwarding. One remote-access node. Encrypted DNS (DNS over TLS / HTTPS). |
 | **Network** | nftables host firewall on every Linux server: SSH and agent ports only from an allow list of servers and admin devices, no unsolicited inbound IPv6. Proxmox firewall on the hypervisor. Reverse-proxy allow lists that answer 403 to unknown addresses. |
 | **Lab isolation** | Red-team VLANs behind OPNsense with default-deny to the home LAN. Lab internet is off except during updates. |
-| **Identity and access** | Key-only SSH. A dedicated automation account with its own key. TOTP on the hypervisor's root account. Unused default accounts removed. Read-only API keys for monitoring integrations. |
+| **Identity and access** | Authentik single sign-on with mandatory MFA (TOTP or WebAuthn). Apps with OpenID Connect support use it directly; pages without it sit behind a login check at the reverse proxy. Access is limited by group, and built-in admin accounts are kept only as a fallback. Key-only SSH. A dedicated automation account with its own key. TOTP on the hypervisor's root account. Unused default accounts removed. Read-only API keys for monitoring integrations. |
 | **Container security** | Monitoring agents reach Docker through a read-only socket proxy (no write or exec API). Only root may use the proxy port. |
 | **AI safety** | The assistant has no infrastructure write tools. Actions that change systems require approval in Discord. Per-app model keys, so each app's usage is separate and revocable. |
-| **Detection** | Wazuh on every server and the hypervisor: log analysis, file integrity monitoring, rootcheck, SCA benchmarks and vulnerability detection. NAS logs are relayed into Wazuh through rsyslog. A custom rule group removes routine noise so real alerts stand out. |
+| **Detection** | Wazuh on every server and the hypervisor: log analysis, file integrity monitoring, rootcheck, SCA benchmarks and vulnerability detection. NAS logs are relayed into Wazuh through rsyslog. Custom rules remove routine noise and add detections for reverse shells, password-hash reads, persistence and web attacks. |
 | **Response** | Level 10+ alerts go to n8n, which triages them with a local model and posts them to Discord with approve / deny actions. Each decision is written to an audit table. |
 | **Patching** | Nightly unattended upgrades with conditional reboots on every Ubuntu server. Nightly security updates on the hypervisor. An automated vulnerability feed watch (NVD, CISA KEV, GitHub advisories). |
+| **Exposure** | A daily scan from an unlisted address shows what an ordinary device on the network can reach, and alerts when a new port opens. |
 | **Secrets** | Secrets stay in root-only files and a GPG-encrypted password store, never in docs or chat logs. Credentials are entered interactively, not passed on the command line. |
-| **Data protection** | ZFS with hourly and daily snapshots, scheduled SMART tests and scrubs. Nightly versioned backups of the documentation and vault. A standby copy of the hub. |
+| **Data protection** | Nightly encrypted restic backups with database dumps. Each host can add backups but not delete them, so a compromised host can't erase its history. Mirrored to the NAS, which is itself copied weekly to an encrypted ZFS dataset on a second machine. ZFS snapshots, SMART tests and scrubs. A standby copy of the hub. |
 
 ### Security review process
 
@@ -178,6 +188,7 @@ I run periodic full reviews of the lab and rank the findings High, Medium or Low
 - Put the monitoring agents' Docker access behind a read-only proxy and confirmed that write calls are refused.
 - Tuned the SIEM: cut routine alert volume sharply while keeping detections for unexpected logins and policy denials, each checked with `wazuh-logtest`.
 - Traced a "trojaned binary" alert to false positives from new Rust-based coreutils and suppressed exactly those, without disabling the check.
+- Rolled out single sign-on across the lab and tested it with throwaway accounts: one sign-in worked across all the connected apps, and a user outside the admin group was refused.
 - Built a syslog relay after finding that the SIEM couldn't parse the NAS's RFC 5424 log format.
 
 ---
@@ -196,6 +207,17 @@ An isolated red-team range on the `pve` hypervisor:
 | **cpu-ollama** | CPU-hosted LLMs as targets for prompt injection and jailbreak testing |
 
 The attack, target and AI networks are separate VLANs (10.66.x.0/24) on a bridge with no physical port. The only path out is through OPNsense. The lab VMs report to the SIEM like every other host.
+
+### Purple-team exercise
+
+I ran 11 hand-written attack tests mapped to MITRE ATT&CK against the lab, with the SIEM watching, then tuned the detections and ran them again.
+
+| | Tests detected |
+|---|---|
+| **Before tuning** | 3 of 11 |
+| **After tuning** | 10 of 11 |
+
+The tests covered password guessing, web attacks, new accounts, SSH key, cron and systemd persistence, password-hash theft, a reverse shell and stopping the SIEM agent. The improvement came from custom Wazuh rules, realtime file monitoring, auditd and collecting the web servers' logs.
 
 ---
 
@@ -218,17 +240,23 @@ A private assistant ("Jarvis") that runs entirely on local hardware:
 | Tool | Purpose |
 |---|---|
 | **Wazuh** | SIEM, file integrity, vulnerability detection, compliance checks |
-| **Uptime Kuma** | 28 HTTP, TCP and SSH checks with direct Discord alerts |
+| **Uptime Kuma** | 30 checks with direct Discord alerts, including check-ins that alert when a scheduled job stops running |
 | **Beszel** | Per-host resource history |
 | **System Monitor** | Custom dashboard with live CPU, RAM, disk, network, GPU and power for every host |
 | **n8n** | Heartbeats from every host, alert triage, weather and security-news briefings, container update watch |
 | **Langfuse** | Traces and cost tracking for every model call |
 
 **Routine operations**
+- 02:15: nightly backup of every running server, then pruning, integrity checks and a mirror to the NAS.
 - 04:00: nightly patching, with a reboot only when an update needs one.
 - 05:00–05:45: nightly documentation snapshot and versioned backup to the NAS.
 - Daily: wildcard certificate distributed from the hub; standby copy of the hub refreshed.
+- Sundays: the second rack server wakes up, takes a copy of the NAS and powers off again when idle.
 - On demand: rack servers powered over Redfish through their BMCs.
+
+### Recovery
+
+Backups count only once they've been restored, so I ran restore drills into throwaway containers. A Postgres database came back with the same record counts as the live one, and a 7.5 GB vector database was restored and running in under three minutes. I also opened the NAS copy from another machine, using only its password, to prove that recovery works without the hub. The steps are written up in a restore runbook.
 
 ---
 
@@ -257,7 +285,7 @@ Cloud alerts reach the homelab by pull: an n8n workflow reads the AWS queue and 
 
 ## Roadmap
 
-- Mirror the NAS pool and replicate it to the second rack server; add a UPS.
+- Mirror the NAS pool and add a UPS.
 - Move the home network to a VLAN-capable router to segment IoT and lab traffic further.
 - Build an Active Directory range inside the red-team lab.
 - Put the second rack server's GPU and storage to work.
