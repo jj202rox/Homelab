@@ -267,6 +267,98 @@ Backups count only once they've been restored, so I ran restore drills into thro
 
 ---
 
+## Container images
+
+Every image running in the homelab: 60 in production, plus 10 used only in the red-team lab. ⚒ marks images built locally. Versions are left out on purpose.
+
+### AI platform
+
+| Image | What it does |
+|---|---|
+| `ollama/ollama` | Runs the local language, vision and embedding models |
+| `ghcr.io/mostlygeek/llama-swap` | Loads and unloads GPU models on demand |
+| `ghcr.io/berriai/litellm` | Model gateway: aliases, per-app keys and fallbacks |
+| `ghcr.io/open-webui/open-webui` | Chat web interface |
+| `nousresearch/hermes-agent` | Agent behind the Jarvis assistant |
+| `hermes-agent` | Coding agent ⚒ |
+| `ghcr.io/plastic-labs/honcho` | Long-term memory for the assistant |
+| `claude-mem-worker` | Memory service for Claude Code sessions ⚒ |
+| `ghcr.io/huggingface/text-embeddings-inference` | Reranker for document search |
+| `ghcr.io/speaches-ai/speaches` | Speech-to-text (Whisper) |
+| `ghcr.io/remsky/kokoro-fastapi-gpu` | Text-to-speech (Kokoro) |
+| `searxng/searxng` | Private web search for the assistant and research |
+| `jarvis-library` | Document library: OCR, ingestion, search and vision gateway ⚒ |
+| `research-service` | Multi-step research with cited reports ⚒ |
+| `homelab-news` | Security and tech news digest ⚒ |
+| `jarvis-flashcards` | Study flashcards ⚒ |
+
+### Tool servers (MCP)
+
+| Image | What it does |
+|---|---|
+| `ghcr.io/ibm/mcp-context-forge` | Gateway that joins the tool servers, with scoped tokens |
+| `ghcr.io/cedricziel/truenas-mcp` | Read-only NAS queries |
+| `ghcr.io/gensecaihq/wazuh-mcp-server` | Read-only SIEM queries |
+| `jarvis-homelab-mcp` | Homelab status ⚒ |
+| `jarvis-science-mcp` | Math, physics and chemistry tools ⚒ |
+| `research-mcp` | Starts and reads research reports ⚒ |
+
+### Security
+
+| Image | What it does |
+|---|---|
+| `wazuh/wazuh-manager` | SIEM: collects and analyzes events |
+| `wazuh/wazuh-indexer` | SIEM: stores and searches events |
+| `wazuh/wazuh-dashboard` | SIEM: web interface |
+| `ghcr.io/goauthentik/server` | Single sign-on with MFA |
+| `registry.community.greenbone.net/community/…` | Greenbone vulnerability scanner, 15 images: `cert-bund-data`, `data-objects`, `dfn-cert-data`, `gsa`, `gsad`, `gvmd`, `nginx`, `notus-data`, `openvas-scanner`, `ospd-openvas`, `pg-gvm`, `redis-server`, `report-formats`, `scap-data`, `vulnerability-tests` |
+| `tecnativa/docker-socket-proxy` | Limits what other containers can do through the Docker API |
+
+### Monitoring, automation and web
+
+| Image | What it does |
+|---|---|
+| `louislam/uptime-kuma` | Availability checks and alerts |
+| `henrygd/beszel` | Resource history: dashboard |
+| `henrygd/beszel-agent` | Resource history: per-host agent |
+| `henrygd/beszel-agent-nvidia` | The same agent, with NVIDIA GPU readings |
+| `docker.langfuse.com/langfuse/langfuse` | Traces and costs for model calls: web interface |
+| `docker.langfuse.com/langfuse/langfuse-worker` | Langfuse: background jobs |
+| `docker.langfuse.com/langfuse/ai-gateway` | Langfuse: gateway component |
+| `docker.n8n.io/n8nio/n8n` | Workflow automation and alert triage |
+| `caddy` | Reverse proxy with HTTPS on each host |
+| `caddy-cloudflare` | Caddy with the Cloudflare DNS plugin, for wildcard certificates ⚒ |
+| `lab-today` | Daily overview page ⚒ |
+
+### Data stores
+
+| Image | What it does |
+|---|---|
+| `postgres` | Databases for n8n, Authentik, LiteLLM, Langfuse and research |
+| `pgvector/pgvector` | Postgres with vector search, for assistant memory |
+| `qdrant/qdrant` | Vector database for the library and research |
+| `redis` | Cache and queues for Honcho and Langfuse |
+| `valkey/valkey` | Cache for SearXNG |
+| `clickhouse/clickhouse-server` | Analytics store for Langfuse |
+| `cgr.dev/chainguard/minio` | Object storage for Langfuse |
+
+### Red-team lab (isolated VMs)
+
+| Image | What it does |
+|---|---|
+| `bkimminich/juice-shop` | Target: OWASP Juice Shop, vulnerable on purpose |
+| `vulnerables/web-dvwa` | Target: DVWA, vulnerable on purpose |
+| `vxcontrol/pentagi` | PentAGI, an AI penetration testing agent |
+| `vxcontrol/kali-linux` | PentAGI: tool sandbox |
+| `vxcontrol/scraper` | PentAGI: web page reader |
+| `vxcontrol/pgvector` | PentAGI: vector database |
+| `quay.io/prometheuscommunity/postgres-exporter` | PentAGI: database metrics |
+| `artex` | ARTEX, an AI penetration testing platform ⚒ |
+| `artex-runner` | ARTEX: runs the tools ⚒ |
+| `artex-egress-guard` | ARTEX: only allows traffic to lab targets ⚒ |
+
+---
+
 ## Cloud security baselines
 
 Free-tier security baselines, all in Terraform with CI (fmt, validate, tflint, Checkov):
