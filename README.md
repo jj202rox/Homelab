@@ -16,9 +16,9 @@ This page summarizes the hardware, the architecture, and the engineering and sec
 | **Compute** | ≈ 146 CPU cores, ≈ 1.7 TB RAM in total (the two rack servers have 768 GB each) |
 | **GPUs** | 2× NVIDIA RTX 3090 (48 GB VRAM in total) for local AI inference |
 | **Storage** | ≈ 28 TB raw across NVMe, SATA SSD and HDD; ZFS on the NAS and both hypervisors |
-| **Containers** | ≈ 70 Docker containers in production across 6 hosts |
-| **Virtual machines** | 6-VM isolated red-team lab (OPNsense, Kali, Metasploitable, attack tooling, targets, CPU inference) |
-| **Security monitoring** | Wazuh SIEM with 13 agents, vulnerability detection, file integrity monitoring and custom rules |
+| **Containers** | ≈ 88 Docker containers in production across 6 hosts |
+| **Virtual machines** | 10-VM isolated red-team lab (OPNsense, Kali, Metasploitable, attack tooling, targets, CPU inference, a 3-server Active Directory range), plus a VM that runs LLMs on an older Tesla GPU |
+| **Security monitoring** | Wazuh SIEM with 16 agents (Linux and Windows), vulnerability detection, file integrity monitoring and custom rules; weekly Greenbone vulnerability scans |
 | **Availability monitoring** | Uptime Kuma (30 checks), Beszel, and a custom System Monitor with live power draw |
 | **Single sign-on** | Authentik with mandatory MFA in front of, or built into, nearly every web app |
 | **Backups** | Encrypted, append-only restic backups of 8 hosts, nightly while they are on, mirrored to the NAS; weekly NAS replica on a second machine; restores tested |
@@ -33,12 +33,12 @@ This page summarizes the hardware, the architecture, and the engineering and sec
 | Area | What this lab shows |
 |---|---|
 | **Linux systems administration** | Ubuntu 26.04 fleet, systemd units and timers, unattended updates with conditional reboots, nftables, rsyslog, logrotate, LVM |
-| **Virtualization** | Proxmox VE on enterprise rack servers, ZFS pools (mirrors and hot spare), VLAN-aware internal bridges, Proxmox firewall, out-of-band management over the BMC (Redfish) |
+| **Virtualization** | Proxmox VE on enterprise rack servers, ZFS pools (mirrors and hot spare), VLAN-aware internal bridges, Proxmox firewall, GPU passthrough, out-of-band management over the BMC (Redfish) |
 | **Networking** | Segmented lab VLANs behind OPNsense, default-deny routing, reverse proxies with TLS everywhere, split DNS workaround, encrypted DNS (DoT/DoH), WireGuard remote access |
-| **Security engineering** | Defense in depth, host firewalls, SIEM tuning, hardening reviews, least-privilege service accounts, secrets handling, risk-ranked remediation |
+| **Security engineering** | Defense in depth, host firewalls, SIEM tuning, hardening reviews, vulnerability scanning, least-privilege service accounts, secrets handling, risk-ranked remediation |
 | **Identity** | Single sign-on with Authentik: OpenID Connect, forward authentication at the reverse proxy, group-based access, MFA with TOTP and WebAuthn |
 | **Detection engineering** | Purple-team tests mapped to MITRE ATT&CK, custom Wazuh rules, auditd, realtime file monitoring |
-| **Offensive security** | Isolated red-team lab for penetration testing and AI red-teaming (garak, promptfoo, PyRIT, PentAGI) |
+| **Offensive security** | Isolated red-team lab for penetration testing and AI red-teaming (garak, promptfoo, PyRIT, PentAGI, ARTEX), with an Active Directory attack range |
 | **Containers** | Docker Compose stacks, socket-proxy isolation, health checks, image pinning and rollback by tag |
 | **AI / ML infrastructure** | Self-hosted LLMs on Ollama, an LLM gateway with per-app keys and fallbacks, observability with Langfuse, RAG over a document library, OCR, speech-to-text and text-to-speech, MCP tool servers |
 | **Cloud and IaC** | Terraform for AWS, Azure and GCP; CloudTrail, Config, Azure Policy, org policies; budget kill switches; CI with tflint and Checkov |
@@ -52,17 +52,17 @@ This page summarizes the hardware, the architecture, and the engineering and sec
 | Machine | Role | Platform | CPU | RAM | GPU | Storage |
 |---|---|---|---|---|---|---|
 | **chaoticserver** | Hub: reverse proxy, AI assistant, automation, gateways | Beelink SER mini PC | Ryzen 7 6800U (8C/16T) | 32 GB LPDDR5 | Radeon 680M | 1 TB NVMe |
-| **chaoticserver2** | AI side services: document library, deep research, news | Beelink SER mini PC | Ryzen 7 6800U (8C/16T) | 32 GB LPDDR5 | Radeon 680M | 1 TB NVMe |
+| **chaoticserver2** | AI side services: document library, deep research, news; vulnerability scanner | Beelink SER mini PC | Ryzen 7 6800U (8C/16T) | 32 GB LPDDR5 | Radeon 680M | 1 TB NVMe |
 | **chaoticserver3** | Hub standby, LLM observability, IaC workstation, remote-access node | Dell OptiPlex 5060 Micro | Core i5-8500T (6C) | 32 GB | UHD 630 | 1 TB NVMe |
 | **chaoticserver4** | Monitoring and security (SIEM) | Dell OptiPlex 3080 Micro | Core i5-10500T (6C/12T) | 16 GB | UHD 630 | 256 GB NVMe |
 | **chaoticai** | GPU node 1: the assistant's main model | X99 workstation | Xeon E5-2680 v3 (12C/24T) | 32 GB DDR4 | RTX 3090 24 GB | 256 GB NVMe |
 | **chaoticai2** | GPU node 2: every other model, OCR, voice | X370 workstation | Ryzen 7 3700X (8C/16T) | 24 GB DDR4 | RTX 3090 24 GB | 2 TB NVMe |
 | **truenas** | NAS: shares, document vault, backups | Dell OptiPlex 3080 Micro | Core i5-10500T (6C/12T) | 24 GB | UHD 630 | 4 TB NVMe (ZFS) + boot SSD |
 | **pve** | Hypervisor: isolated red-team lab | Nutanix NX-UDT-1NL3-G6 (Supermicro X11DPU) | 2× Xeon Gold 6148 (40C/80T) | 768 GB DDR4 ECC | — | 2× SSD mirror + 3 HDD (ZFS) |
-| **chaoticprime** | Hypervisor: NAS replica target, future workloads | Nutanix NX-UDT-1NL3-G6 (Supermicro X11DPU) | 2× Xeon Gold 6148 (40C/80T) | 768 GB DDR4 ECC | 2× Tesla K40c | 14 drives: SSD mirror + 12× 1 TB HDD in ZFS (mirrors, hot spare) |
+| **chaoticprime** | Hypervisor: NAS replica target, LLMs on an older Tesla GPU | Nutanix NX-UDT-1NL3-G6 (Supermicro X11DPU) | 2× Xeon Gold 6148 (40C/80T) | 768 GB DDR4 ECC | 2× Tesla K40c | 14 drives: SSD mirror + 12× 1 TB HDD in ZFS (mirrors, hot spare) |
 | **chaoticrig** | Admin workstation | MSI B550M | Ryzen 9 5900X (12C/24T) | 32 GB DDR4 | RX 6650 XT 8 GB | 2.3 TB NVMe/SSD |
 
-The rack servers power themselves off after two idle hours and are woken on demand through their BMCs, which keeps the always-on draw near 280 W. Tuning their CPU power settings cut each server's idle draw by about 30%, from 401 W to 283 W on one and from 269 W to 193 W on the other.
+A rack server with nothing running powers itself off after two idle hours and is woken on demand through its BMC, which keeps the always-on draw near 280 W. Tuning their CPU power settings cut each server's idle draw by about 30%, from 401 W to 283 W on one and from 269 W to 193 W on the other.
 
 ---
 
@@ -97,6 +97,7 @@ flowchart TB
     LIB["Document library (RAG)"]
     RES["Deep research service"]
     NEWS["News service"]
+    GVM["Greenbone<br/>vulnerability scanner"]
   end
 
   subgraph S3["chaoticserver3"]
@@ -115,7 +116,7 @@ flowchart TB
 
   subgraph PVE["pve · Proxmox"]
     OPN["OPNsense router<br/>default-deny to home LAN"]
-    LAB["Lab VLANs: Kali · attack tools<br/>targets · Metasploitable · CPU LLM"]
+    LAB["Lab VLANs: Kali · attack tools<br/>targets · Metasploitable · CPU LLM<br/>Active Directory range"]
     OPN --- LAB
   end
 
@@ -175,7 +176,7 @@ flowchart TB
 | **Detection** | Wazuh on every server and the hypervisor: log analysis, file integrity monitoring, rootcheck, SCA benchmarks and vulnerability detection. NAS logs are relayed into Wazuh through rsyslog. Custom rules remove routine noise and add detections for reverse shells, password-hash reads, persistence and web attacks. |
 | **Response** | Level 10+ alerts go to n8n, which triages them with a local model and posts them to Discord with approve / deny actions. Each decision is written to an audit table. |
 | **Patching** | Nightly unattended upgrades with conditional reboots on every Ubuntu server. Nightly security updates on the hypervisor. An automated vulnerability feed watch (NVD, CISA KEV, GitHub advisories). |
-| **Exposure** | A daily scan from an unlisted address shows what an ordinary device on the network can reach, and alerts when a new port opens. |
+| **Exposure** | A daily scan from an unlisted address shows what an ordinary device on the network can reach, and alerts when a new port opens. A weekly Greenbone scan checks the servers, NAS, lab firewall and workstation for known vulnerabilities, and alerts only on new high-severity findings. |
 | **Secrets** | Secrets stay in root-only files and a GPG-encrypted password store, never in docs or chat logs. Credentials are entered interactively, not passed on the command line. |
 | **Data protection** | Nightly encrypted restic backups with database dumps. Each host can add backups but not delete them, so a compromised host can't erase its history. Mirrored to the NAS, which is itself copied weekly to an encrypted ZFS dataset on a second machine. ZFS snapshots, SMART tests and scrubs. A standby copy of the hub. |
 
@@ -189,6 +190,8 @@ I run periodic full reviews of the lab and rank the findings High, Medium or Low
 - Tuned the SIEM: cut routine alert volume sharply while keeping detections for unexpected logins and policy denials, each checked with `wazuh-logtest`.
 - Traced a "trojaned binary" alert to false positives from new Rust-based coreutils and suppressed exactly those, without disabling the check.
 - Rolled out single sign-on across the lab and tested it with throwaway accounts: one sign-in worked across all the connected apps, and a user outside the admin group was refused.
+- Audited the lab firewall's complete log to check that no scanning had ever left the red-team lab.
+- Found that file integrity monitoring on one VM had hit its file limit, fixed it, and added a rule that alerts before any machine reaches that point again.
 - Built a syslog relay after finding that the SIEM couldn't parse the NAS's RFC 5424 log format.
 
 ---
@@ -202,11 +205,13 @@ An isolated red-team range on the `pve` hypervisor:
 | **OPNsense** | Lab router and firewall; DHCP and DNS for the lab VLANs; default-deny to the home network |
 | **Kali Linux** | Manual penetration testing |
 | **attack-tools** | Docker host for AI red-team tooling: garak, promptfoo, PyRIT, PentAGI |
+| **ARTEX** | AI-driven penetration testing platform in its own VM, with an egress guard that only allows lab targets and the lab's own LLM |
 | **targets** | Deliberately vulnerable apps (OWASP Juice Shop, DVWA) |
 | **Metasploitable** | Classic vulnerable target |
 | **cpu-ollama** | CPU-hosted LLMs as targets for prompt injection and jailbreak testing |
+| **Active Directory range** (3 VMs) | GOAD-Light on Windows Server 2019: two domains and a SQL Server, deployed with Ansible. Each server runs Sysmon and a Wazuh agent. Started on demand |
 
-The attack, target and AI networks are separate VLANs (10.66.x.0/24) on a bridge with no physical port. The only path out is through OPNsense. The lab VMs report to the SIEM like every other host.
+The attack, target and AI networks are separate VLANs on a bridge with no physical port. The only path out is through OPNsense. Most of the lab VMs, including the Windows servers, report to the SIEM like every other host.
 
 ### Purple-team exercise
 
@@ -226,6 +231,7 @@ The tests covered password guessing, web attacks, new accounts, SSH key, cron an
 A private assistant ("Jarvis") that runs entirely on local hardware:
 
 - **Models:** open-weight models on Ollama across the two RTX 3090s, covering chat, vision, embeddings, OCR, coding and long-form research. A CPU fallback runs on the hub.
+- **Older hardware:** a Tesla K40c, a 2013 card that current Ollama no longer supports, runs a 12B model through a community Ollama fork that I rebuilt for it. It writes about 45% faster than the rack servers' CPUs (13.1 vs 9.0 tokens/s).
 - **Gateway:** LiteLLM routes requests by alias, with per-app keys, fallback chains and Langfuse tracing.
 - **Tools:** a ContextForge MCP gateway federates the tool servers (homelab status, science and math, document library, research, automation, read-only NAS and SIEM queries). Each client gets a scoped token.
 - **Document library:** OCR and embedding of a book collection into a vector database, with semantic search and a reranker.
@@ -240,6 +246,7 @@ A private assistant ("Jarvis") that runs entirely on local hardware:
 | Tool | Purpose |
 |---|---|
 | **Wazuh** | SIEM, file integrity, vulnerability detection, compliance checks |
+| **Greenbone** | Weekly vulnerability scan, compared with the previous one |
 | **Uptime Kuma** | 30 checks with direct Discord alerts, including check-ins that alert when a scheduled job stops running |
 | **Beszel** | Per-host resource history |
 | **System Monitor** | Custom dashboard with live CPU, RAM, disk, network, GPU and power for every host |
@@ -279,6 +286,7 @@ Cloud alerts reach the homelab by pull: an n8n workflow reads the AWS queue and 
 - **Documentation first.** Every machine has a doc covering its role, configuration, checks and revert steps. A change log records every change with its date, machine and rollback.
 - **Phased rollouts.** Big changes are planned in phases with baselines captured before and checks after each phase.
 - **Safe rollouts for risky changes.** Firewall and access changes go one host at a time, behind an automatic rollback timer, and are tested from both an allowed and an unlisted address.
+- **Rehearsed upgrades.** Major version upgrades of the automation platform and the AI assistant were tried on isolated copies before the live systems were touched.
 - **Cost discipline.** Cloud work stays inside free tiers and credits, with budgets and kill switches.
 
 ---
@@ -287,5 +295,5 @@ Cloud alerts reach the homelab by pull: an n8n workflow reads the AWS queue and 
 
 - Mirror the NAS pool and add a UPS.
 - Move the home network to a VLAN-capable router to segment IoT and lab traffic further.
-- Build an Active Directory range inside the red-team lab.
-- Put the second rack server's GPU and storage to work.
+- Run attack and detection exercises on the new Active Directory range.
+- Put more of the second rack server's storage and compute to work.
