@@ -213,6 +213,8 @@ An isolated red-team range on the `pve` hypervisor:
 
 The attack, target and AI networks are separate VLANs on a bridge with no physical port. The only path out is through OPNsense. Most of the lab VMs, including the Windows servers, report to the SIEM like every other host.
 
+**[Pentest lab guide →](pentest-lab/README.md)** The practice targets, tools and learning path I use in this lab.
+
 ### Purple-team exercise
 
 I ran 11 hand-written attack tests mapped to MITRE ATT&CK against the lab, with the SIEM watching, then tuned the detections and ran them again.
