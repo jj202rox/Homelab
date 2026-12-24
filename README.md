@@ -1,6 +1,6 @@
 # Homelab — Reference Data Sheet
 
-A self-hosted infrastructure, security and AI platform that I designed, built and run at home. It spans 10 machines, from mini PCs to two dual-Xeon rack servers. It hosts a private AI assistant on local GPUs, a SIEM and monitoring stack, an isolated red-team lab, and Terraform-managed security baselines in AWS, Azure and GCP.
+A self-hosted infrastructure, security and AI platform that I designed, built and run at home. It spans 10 machines, from mini PCs to two dual-Xeon rack servers. It hosts a private AI assistant on local GPUs, a SIEM and monitoring stack, an isolated red-team lab, a small Kubernetes cluster run from Git, and Terraform-managed security baselines in AWS, Azure and GCP.
 
 This page summarizes the hardware, the architecture, and the engineering and security practices behind them. Internal addresses, hostnames of personal devices and credentials are deliberately left out.
 
@@ -16,12 +16,13 @@ This page summarizes the hardware, the architecture, and the engineering and sec
 | **Compute** | ≈ 146 CPU cores, ≈ 1.7 TB RAM in total (the two rack servers have 768 GB each) |
 | **GPUs** | 2× NVIDIA RTX 3090 (48 GB VRAM in total) for local AI inference |
 | **Storage** | ≈ 28 TB raw across NVMe, SATA SSD and HDD; ZFS on the NAS and both hypervisors |
-| **Containers** | ≈ 88 Docker containers in production across 6 hosts |
-| **Virtual machines** | 10-VM isolated red-team lab (OPNsense, Kali, Metasploitable, attack tooling, targets, CPU inference, a 3-server Active Directory range), plus a VM that runs LLMs on an older Tesla GPU |
-| **Security monitoring** | Wazuh SIEM with 16 agents (Linux and Windows), vulnerability detection, file integrity monitoring and custom rules; weekly Greenbone vulnerability scans |
-| **Availability monitoring** | Uptime Kuma (30 checks), Beszel, and a custom System Monitor with live power draw |
+| **Containers** | ≈ 95 Docker containers in production across 6 hosts, plus a 3-node Kubernetes (k3s) cluster |
+| **Virtual machines** | 16-VM isolated red-team lab (OPNsense, Kali, attack tooling, practice targets, CPU inference, a 3-server Active Directory range), 3 Kubernetes nodes, and a VM that runs LLMs on an older Tesla GPU |
+| **Security monitoring** | Wazuh SIEM with 16 agents (Linux and Windows), vulnerability detection, file integrity monitoring and custom rules; Suricata network intrusion detection in the lab; weekly Greenbone vulnerability scans |
+| **Availability monitoring** | Uptime Kuma (34 checks), Beszel, and a custom System Monitor with live power draw |
 | **Single sign-on** | Authentik with mandatory MFA in front of, or built into, nearly every web app |
-| **Backups** | Encrypted, append-only restic backups of 8 hosts, nightly while they are on, mirrored to the NAS; weekly NAS replica on a second machine; restores tested |
+| **Backups** | Encrypted, append-only restic backups of 8 hosts, nightly while they are on, mirrored to the NAS; weekly NAS replica on a second machine; weekly VM backups to Proxmox Backup Server; restores tested |
+| **Configuration** | Self-hosted Git server with a nightly snapshot of the servers' configs; deployments from Git with Komodo and Flux |
 | **Automation** | n8n workflows for alert triage, heartbeats, security news, approvals and cloud alert intake |
 | **Cloud** | Terraform security baselines for AWS, Azure and GCP with CI (tflint, Checkov) |
 | **Power** | ≈ 280 W at the wall with the rack servers off, ≈ 470–560 W with one on |
@@ -33,13 +34,14 @@ This page summarizes the hardware, the architecture, and the engineering and sec
 | Area | What this lab shows |
 |---|---|
 | **Linux systems administration** | Ubuntu 26.04 fleet, systemd units and timers, unattended updates with conditional reboots, nftables, rsyslog, logrotate, LVM |
-| **Virtualization** | Proxmox VE on enterprise rack servers, ZFS pools (mirrors and hot spare), VLAN-aware internal bridges, Proxmox firewall, GPU passthrough, out-of-band management over the BMC (Redfish) |
+| **Virtualization** | Proxmox VE on enterprise rack servers, ZFS pools (mirrors and hot spare), VLAN-aware internal bridges, Proxmox firewall, Proxmox Backup Server, GPU passthrough, out-of-band management over the BMC (Redfish) |
 | **Networking** | Segmented lab VLANs behind OPNsense, default-deny routing, reverse proxies with TLS everywhere, split DNS workaround, encrypted DNS (DoT/DoH), WireGuard remote access |
 | **Security engineering** | Defense in depth, host firewalls, SIEM tuning, hardening reviews, vulnerability scanning, least-privilege service accounts, secrets handling, risk-ranked remediation |
 | **Identity** | Single sign-on with Authentik: OpenID Connect, forward authentication at the reverse proxy, group-based access, MFA with TOTP and WebAuthn |
-| **Detection engineering** | Purple-team tests mapped to MITRE ATT&CK, custom Wazuh rules, auditd, realtime file monitoring |
-| **Offensive security** | Isolated red-team lab for penetration testing and AI red-teaming (garak, promptfoo, PyRIT, PentAGI, ARTEX), with an Active Directory attack range |
+| **Detection engineering** | Purple-team tests mapped to MITRE ATT&CK, Atomic Red Team, custom Wazuh rules, Suricata, auditd, realtime file monitoring |
+| **Offensive security** | Isolated red-team lab for penetration testing and AI red-teaming (garak, promptfoo, PyRIT, PentAGI, ARTEX), with an Active Directory attack range and practice targets for web, API, Linux and Kubernetes attacks |
 | **Containers** | Docker Compose stacks, socket-proxy isolation, health checks, image pinning and rollback by tag |
+| **Kubernetes and GitOps** | A 3-node k3s cluster reconciled from Git by Flux; Docker Compose stacks deployed from Git by Komodo; self-hosted Forgejo with secret scanning before configs are committed |
 | **AI / ML infrastructure** | Self-hosted LLMs on Ollama, an LLM gateway with per-app keys and fallbacks, observability with Langfuse, RAG over a document library, OCR, speech-to-text and text-to-speech, MCP tool servers |
 | **Cloud and IaC** | Terraform for AWS, Azure and GCP; CloudTrail, Config, Azure Policy, org policies; budget kill switches; CI with tflint and Checkov |
 | **Automation** | n8n workflows with human-in-the-loop approvals over Discord, scheduled jobs, webhook integrations |
@@ -58,8 +60,8 @@ This page summarizes the hardware, the architecture, and the engineering and sec
 | **chaoticai** | GPU node 1: the assistant's main model | X99 workstation | Xeon E5-2680 v3 (12C/24T) | 32 GB DDR4 | RTX 3090 24 GB | 256 GB NVMe |
 | **chaoticai2** | GPU node 2: every other model, OCR, voice | X370 workstation | Ryzen 7 3700X (8C/16T) | 24 GB DDR4 | RTX 3090 24 GB | 2 TB NVMe |
 | **truenas** | NAS: shares, document vault, backups | Dell OptiPlex 3080 Micro | Core i5-10500T (6C/12T) | 24 GB | UHD 630 | 4 TB NVMe (ZFS) + boot SSD |
-| **pve** | Hypervisor: isolated red-team lab | Nutanix NX-UDT-1NL3-G6 (Supermicro X11DPU) | 2× Xeon Gold 6148 (40C/80T) | 768 GB DDR4 ECC | — | 2× SSD mirror + 3 HDD (ZFS) |
-| **chaoticprime** | Hypervisor: NAS replica target, LLMs on an older Tesla GPU | Nutanix NX-UDT-1NL3-G6 (Supermicro X11DPU) | 2× Xeon Gold 6148 (40C/80T) | 768 GB DDR4 ECC | 2× Tesla K40c | 14 drives: SSD mirror + 12× 1 TB HDD in ZFS (mirrors, hot spare) |
+| **pve** | Hypervisor: isolated red-team lab, Kubernetes cluster | Nutanix NX-UDT-1NL3-G6 (Supermicro X11DPU) | 2× Xeon Gold 6148 (40C/80T) | 768 GB DDR4 ECC | — | 2× SSD mirror + 3 HDD (ZFS) |
+| **chaoticprime** | Hypervisor: NAS replica and VM backup target, LLMs on an older Tesla GPU | Nutanix NX-UDT-1NL3-G6 (Supermicro X11DPU) | 2× Xeon Gold 6148 (40C/80T) | 768 GB DDR4 ECC | 2× Tesla K40c | 14 drives: SSD mirror + 12× 1 TB HDD in ZFS (mirrors, hot spare) |
 | **chaoticrig** | Admin workstation | MSI B550M | Ryzen 9 5900X (12C/24T) | 32 GB DDR4 | RX 6650 XT 8 GB | 2.3 TB NVMe/SSD |
 
 A rack server with nothing running powers itself off after two idle hours and is woken on demand through its BMC, which keeps the always-on draw near 280 W. Tuning their CPU power settings cut each server's idle draw by about 30%, from 401 W to 283 W on one and from 269 W to 193 W on the other.
@@ -82,6 +84,7 @@ flowchart TB
     MCP["ContextForge MCP gateway<br/>scoped tool access"]
     N8N["n8n automation<br/>alert triage · approvals"]
     SEARX["SearXNG search"]
+    GIT["Forgejo Git server<br/>Komodo deployments"]
   end
 
   subgraph GPU1["chaoticai · RTX 3090"]
@@ -115,12 +118,13 @@ flowchart TB
   NAS["TrueNAS · ZFS<br/>shares · vault · backups"]
 
   subgraph PVE["pve · Proxmox"]
-    OPN["OPNsense router<br/>default-deny to home LAN"]
-    LAB["Lab VLANs: Kali · attack tools<br/>targets · Metasploitable · CPU LLM<br/>Active Directory range"]
+    OPN["OPNsense router · Suricata IDS<br/>default-deny to home LAN"]
+    LAB["Lab VLANs: Kali · attack tools<br/>web, API and Linux targets<br/>Kubernetes Goat · CPU LLM<br/>Active Directory range"]
     OPN --- LAB
+    K3S["k3s cluster · 3 nodes<br/>Flux"]
   end
 
-  PRIME["chaoticprime · Proxmox<br/>encrypted weekly NAS replica"]
+  PRIME["chaoticprime · Proxmox<br/>encrypted weekly NAS replica<br/>Proxmox Backup Server"]
 
   CLOUD["AWS · Azure · GCP<br/>security baselines"]
   DISCORD["Discord<br/>alerts and approvals"]
@@ -147,6 +151,10 @@ flowchart TB
   TF -- "plan / apply" --> CLOUD
   NAS -- "syslog" --> WAZ
   NAS -- "weekly copy" --> PRIME
+  PVE -- "weekly VM backups" --> PRIME
+  OPN -- "Suricata alerts" --> WAZ
+  CADDY --> GIT
+  GIT -- "Flux pulls" --> K3S
 ```
 
 ### Design principles
@@ -158,6 +166,7 @@ flowchart TB
 5. **Attack tooling never touches the home network.** The red-team lab lives on an internal-only bridge behind its own firewall VM.
 6. **Monitoring lives outside the hub.** Uptime Kuma and Wazuh run on a separate machine and alert directly, so a hub outage still gets reported. Uptime Kuma is kept out of single sign-on for the same reason.
 7. **Every change is reversible.** Backups before edits, tagged images before upgrades, database dumps before migrations, and a logged revert step for every change.
+8. **Configuration lives in Git.** Server configs are snapshotted to a private Git server every night. Stacks moved to Git deployment change by commit and roll back by reverting it.
 
 ---
 
@@ -169,16 +178,16 @@ flowchart TB
 |---|---|
 | **Perimeter** | No inbound port forwarding. One remote-access node. Encrypted DNS (DNS over TLS / HTTPS). |
 | **Network** | nftables host firewall on every Linux server: SSH and agent ports only from an allow list of servers and admin devices, no unsolicited inbound IPv6. Proxmox firewall on the hypervisor. Reverse-proxy allow lists that answer 403 to unknown addresses. |
-| **Lab isolation** | Red-team VLANs behind OPNsense with default-deny to the home LAN. Lab internet is off except during updates. |
+| **Lab isolation** | Red-team VLANs behind OPNsense with default-deny to the home LAN. Lab internet is off except during updates. The isolation is tested again after changes to the lab. |
 | **Identity and access** | Authentik single sign-on with mandatory MFA (TOTP or WebAuthn). Apps with OpenID Connect support use it directly; pages without it sit behind a login check at the reverse proxy. Access is limited by group, and built-in admin accounts are kept only as a fallback. Key-only SSH. A dedicated automation account with its own key. TOTP on the hypervisor's root account. Unused default accounts removed. Read-only API keys for monitoring integrations. |
-| **Container security** | Monitoring agents reach Docker through a read-only socket proxy (no write or exec API). Only root may use the proxy port. |
+| **Container security** | Monitoring agents reach Docker through a read-only socket proxy (no write or exec API). Only root may use the proxy port. Deployment agents, which need full Docker access, open no ports, have remote terminals disabled, and accept only the pinned controller. |
 | **AI safety** | The assistant has no infrastructure write tools. Actions that change systems require approval in Discord. Per-app model keys, so each app's usage is separate and revocable. |
-| **Detection** | Wazuh on every server and the hypervisor: log analysis, file integrity monitoring, rootcheck, SCA benchmarks and vulnerability detection. NAS logs are relayed into Wazuh through rsyslog. Custom rules remove routine noise and add detections for reverse shells, password-hash reads, persistence and web attacks. |
+| **Detection** | Wazuh on every server and the hypervisor: log analysis, file integrity monitoring, rootcheck, SCA benchmarks and vulnerability detection. NAS logs are relayed into Wazuh through rsyslog. Custom rules remove routine noise and add detections for reverse shells, password-hash reads, persistence, privilege escalation and web attacks. Suricata watches the lab's networks for scans and exploits and feeds the same SIEM. |
 | **Response** | Level 10+ alerts go to n8n, which triages them with a local model and posts them to Discord with approve / deny actions. Each decision is written to an audit table. |
 | **Patching** | Nightly unattended upgrades with conditional reboots on every Ubuntu server. Nightly security updates on the hypervisor. An automated vulnerability feed watch (NVD, CISA KEV, GitHub advisories). |
 | **Exposure** | A daily scan from an unlisted address shows what an ordinary device on the network can reach, and alerts when a new port opens. A weekly Greenbone scan checks the servers, NAS, lab firewall and workstation for known vulnerabilities, and alerts only on new high-severity findings. |
-| **Secrets** | Secrets stay in root-only files and a GPG-encrypted password store, never in docs or chat logs. Credentials are entered interactively, not passed on the command line. |
-| **Data protection** | Nightly encrypted restic backups with database dumps. Each host can add backups but not delete them, so a compromised host can't erase its history. Mirrored to the NAS, which is itself copied weekly to an encrypted ZFS dataset on a second machine. ZFS snapshots, SMART tests and scrubs. A standby copy of the hub. |
+| **Secrets** | Secrets stay in root-only files and a GPG-encrypted password store, never in docs or chat logs. Credentials are entered interactively, not passed on the command line. The nightly config snapshot strips values from environment files and drops any file a secret scanner flags. |
+| **Data protection** | Nightly encrypted restic backups with database dumps. Each host can add backups but not delete them, so a compromised host can't erase its history. Mirrored to the NAS, which is itself copied weekly to an encrypted ZFS dataset on a second machine. Lab and cluster VMs are backed up weekly to Proxmox Backup Server with their own restricted account. ZFS snapshots, SMART tests and scrubs. A standby copy of the hub. |
 
 ### Security review process
 
@@ -203,15 +212,17 @@ An isolated red-team range on the `pve` hypervisor:
 | VM | Purpose |
 |---|---|
 | **OPNsense** | Lab router and firewall; DHCP and DNS for the lab VLANs; default-deny to the home network |
-| **Kali Linux** | Manual penetration testing |
+| **Kali Linux** | Manual penetration testing, with a full desktop and toolset |
 | **attack-tools** | Docker host for AI red-team tooling: garak, promptfoo, PyRIT, PentAGI |
 | **ARTEX** | AI-driven penetration testing platform in its own VM, with an egress guard that only allows lab targets and the lab's own LLM |
-| **targets** | Deliberately vulnerable apps (OWASP Juice Shop, DVWA) |
+| **targets** | Deliberately vulnerable web apps and APIs (WebGoat, Juice Shop, DVWA, Mutillidae, bWAPP, crAPI, VAmPI, DVGA) and real published vulnerabilities through Vulhub |
 | **Metasploitable** | Classic vulnerable target |
+| **VulnHub machines** (5 VMs) | Full scan-to-root practice, each with a clean snapshot. Started on demand |
+| **Kubernetes Goat** | A separate, deliberately vulnerable cluster for container attacks |
 | **cpu-ollama** | CPU-hosted LLMs as targets for prompt injection and jailbreak testing |
 | **Active Directory range** (3 VMs) | GOAD-Light on Windows Server 2019: two domains and a SQL Server, deployed with Ansible. Each server runs Sysmon and a Wazuh agent. Started on demand |
 
-The attack, target and AI networks are separate VLANs on a bridge with no physical port. The only path out is through OPNsense. Most of the lab VMs, including the Windows servers, report to the SIEM like every other host.
+The attack, target and AI networks are separate VLANs on a bridge with no physical port. The only path out is through OPNsense, where Suricata inspects the traffic. The Kali, web target, attack tooling and Windows VMs also report to the SIEM through their own agents.
 
 **[Pentest lab guide →](pentest-lab/README.md)** The practice targets, tools and learning path I use in this lab.
 
@@ -225,6 +236,28 @@ I ran 11 hand-written attack tests mapped to MITRE ATT&CK against the lab, with 
 | **After tuning** | 10 of 11 |
 
 The tests covered password guessing, web attacks, new accounts, SSH key, cron and systemd persistence, password-hash theft, a reverse shell and stopping the SIEM agent. The improvement came from custom Wazuh rules, realtime file monitoring, auditd and collecting the web servers' logs.
+
+I then repeated the exercise with tests from the Atomic Red Team library, covering credential access, persistence and privilege escalation on Linux:
+
+| | Atomic tests detected |
+|---|---|
+| **Before tuning** | 10 of 19 |
+| **After tuning** | 16 of 19 |
+
+New auditd watches and Wazuh rules closed most of the difference. Adding Suricata also caught the port scan that the first exercise had missed.
+
+---
+
+## Kubernetes and GitOps
+
+| Piece | How it works |
+|---|---|
+| **Forgejo** | Private, self-hosted Git server behind single sign-on. Holds a nightly snapshot of six machines' configs, the deployable stacks and the cluster's manifests |
+| **Komodo** | Deploys Docker Compose stacks when their files change in Git. I'm moving stacks over one at a time, starting with low-risk ones |
+| **k3s** | Three-node cluster on Proxmox VMs, for learning Kubernetes. It runs a demo app, not production services |
+| **Flux** | Applies the cluster's Git repository every minute with a read-only token, so Git is the source of truth |
+
+Each automation has its own account with only the access it needs: one can write snapshots, and the deployment tools can only read.
 
 ---
 
@@ -249,7 +282,7 @@ A private assistant ("Jarvis") that runs entirely on local hardware:
 |---|---|
 | **Wazuh** | SIEM, file integrity, vulnerability detection, compliance checks |
 | **Greenbone** | Weekly vulnerability scan, compared with the previous one |
-| **Uptime Kuma** | 30 checks with direct Discord alerts, including check-ins that alert when a scheduled job stops running |
+| **Uptime Kuma** | 34 checks with direct Discord alerts, including check-ins that alert when a scheduled job stops running |
 | **Beszel** | Per-host resource history |
 | **System Monitor** | Custom dashboard with live CPU, RAM, disk, network, GPU and power for every host |
 | **n8n** | Heartbeats from every host, alert triage, weather and security-news briefings, container update watch |
@@ -257,21 +290,22 @@ A private assistant ("Jarvis") that runs entirely on local hardware:
 
 **Routine operations**
 - 02:15: nightly backup of every running server, then pruning, integrity checks and a mirror to the NAS.
+- 02:20: nightly snapshot of the server configs to Git.
 - 04:00: nightly patching, with a reboot only when an update needs one.
 - 05:00–05:45: nightly documentation snapshot and versioned backup to the NAS.
 - Daily: wildcard certificate distributed from the hub; standby copy of the hub refreshed.
-- Sundays: the second rack server wakes up, takes a copy of the NAS and powers off again when idle.
+- Sundays: the second rack server wakes up, takes a copy of the NAS, receives the VM backups, and powers off again when idle.
 - On demand: rack servers powered over Redfish through their BMCs.
 
 ### Recovery
 
-Backups count only once they've been restored, so I ran restore drills into throwaway containers. A Postgres database came back with the same record counts as the live one, and a 7.5 GB vector database was restored and running in under three minutes. I also opened the NAS copy from another machine, using only its password, to prove that recovery works without the hub. The steps are written up in a restore runbook.
+Backups count only once they've been restored, so I ran restore drills into throwaway containers. A Postgres database came back with the same record counts as the live one, and a 7.5 GB vector database was restored and running in under three minutes. I also opened the NAS copy from another machine, using only its password, to prove that recovery works without the hub. A lab VM restored from Proxmox Backup Server in 50 seconds and booted normally. The steps are written up in a restore runbook.
 
 ---
 
 ## Container images
 
-Every image running in the homelab: 60 in production, plus 10 used only in the red-team lab. ⚒ marks images built locally. Versions are left out on purpose.
+The images behind the homelab's services: 64 in production, plus 25 used only in the red-team lab. Vulhub and the Kubernetes clusters aren't counted. ⚒ marks images built locally. Versions are left out on purpose.
 
 ### AI platform
 
@@ -331,6 +365,9 @@ Every image running in the homelab: 60 in production, plus 10 used only in the r
 | `caddy` | Reverse proxy with HTTPS on each host |
 | `caddy-cloudflare` | Caddy with the Cloudflare DNS plugin, for wildcard certificates ⚒ |
 | `lab-today` | Daily overview page ⚒ |
+| `codeberg.org/forgejo/forgejo` | Private Git server |
+| `ghcr.io/moghtech/komodo-core` | Deploys stacks from Git |
+| `ghcr.io/moghtech/komodo-periphery` | Komodo's agent on each Docker host |
 
 ### Data stores
 
@@ -341,6 +378,7 @@ Every image running in the homelab: 60 in production, plus 10 used only in the r
 | `qdrant/qdrant` | Vector database for the library and research |
 | `redis` | Cache and queues for Honcho and Langfuse |
 | `valkey/valkey` | Cache for SearXNG |
+| `mongo` | Database for Komodo |
 | `clickhouse/clickhouse-server` | Analytics store for Langfuse |
 | `cgr.dev/chainguard/minio` | Object storage for Langfuse |
 
@@ -350,6 +388,13 @@ Every image running in the homelab: 60 in production, plus 10 used only in the r
 |---|---|
 | `bkimminich/juice-shop` | Target: OWASP Juice Shop, vulnerable on purpose |
 | `vulnerables/web-dvwa` | Target: DVWA, vulnerable on purpose |
+| `webgoat/webgoat` | Target: guided web security lessons |
+| `webpwnized/mutillidae` | Target: OWASP Top 10 practice |
+| `raesene/bwapp` | Target: bWAPP, over 100 web bugs |
+| `erev0s/vampi` | Target: vulnerable REST API |
+| `dolevf/dvga` | Target: vulnerable GraphQL API |
+| `crapi/…` | Target: OWASP crAPI, 7 images: `crapi-chatbot`, `crapi-community`, `crapi-identity`, `crapi-web`, `crapi-workshop`, `gateway-service`, `mailhog` |
+| `chromadb/chroma`, `mongo`, `postgres` | crAPI: data stores |
 | `vxcontrol/pentagi` | PentAGI, an AI penetration testing agent |
 | `vxcontrol/kali-linux` | PentAGI: tool sandbox |
 | `vxcontrol/scraper` | PentAGI: web page reader |
@@ -387,7 +432,8 @@ Cloud alerts reach the homelab by pull: an n8n workflow reads the AWS queue and 
 
 ## Roadmap
 
-- Mirror the NAS pool and add a UPS.
+- Add a UPS for the NAS and hub.
+- Move more Docker stacks to Git deployment.
 - Move the home network to a VLAN-capable router to segment IoT and lab traffic further.
 - Run attack and detection exercises on the new Active Directory range.
 - Put more of the second rack server's storage and compute to work.
