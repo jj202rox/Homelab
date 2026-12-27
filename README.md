@@ -19,7 +19,7 @@ This page summarizes the hardware, the architecture, and the engineering and sec
 | **Containers** | ≈ 100 Docker containers in production across 7 hosts, plus a 3-node Kubernetes (k3s) cluster |
 | **Virtual machines** | 16-VM isolated red-team lab (OPNsense, Kali, attack tooling, practice targets, CPU inference, a 3-server Active Directory range), 3 Kubernetes nodes, and a VM that runs LLMs on an older Tesla GPU |
 | **Security monitoring** | Wazuh SIEM with 17 agents (Linux and Windows), vulnerability detection, file integrity monitoring and custom rules; Suricata network intrusion detection in the lab; weekly Greenbone vulnerability scans |
-| **Availability monitoring** | Uptime Kuma (37 checks), Beszel, a wall dashboard, and a custom System Monitor with live power draw |
+| **Availability monitoring** | Uptime Kuma (36 checks), Beszel, a wall dashboard, and a custom System Monitor with live power draw |
 | **Single sign-on** | Authentik with mandatory MFA in front of, or built into, nearly every web app |
 | **Backups** | Encrypted, append-only restic backups of 9 hosts, nightly while they are on, mirrored to the NAS; weekly NAS replica on a second machine; weekly VM backups to Proxmox Backup Server; restores tested |
 | **Configuration** | Self-hosted Git server with a nightly snapshot of the servers' configs; deployments from Git with Komodo and Flux |
@@ -336,7 +336,7 @@ flowchart LR
 |---|---|
 | **Wazuh** | SIEM, file integrity, vulnerability detection, compliance checks |
 | **Greenbone** | Weekly vulnerability scan, compared with the previous one |
-| **Uptime Kuma** | 37 checks with direct Discord alerts, including check-ins that alert when a scheduled job stops running |
+| **Uptime Kuma** | 36 checks with direct Discord alerts, including check-ins that alert when a scheduled job stops running |
 | **Beszel** | Per-host resource history |
 | **System Monitor** | Custom dashboard with live CPU, RAM, disk, network, GPU and power for every host |
 | **Wall dashboard** | View-only screen with machine health, service checks, open tickets and recent alerts |
@@ -374,7 +374,6 @@ The images behind the homelab's services: 69 in production, plus 25 used only in
 | `nousresearch/hermes-agent` | Agent behind the Jarvis assistant |
 | `hermes-agent` | Coding agent ⚒ |
 | `ghcr.io/plastic-labs/honcho` | Long-term memory for the assistant |
-| `claude-mem-worker` | Memory service for Claude Code sessions ⚒ |
 | `ghcr.io/huggingface/text-embeddings-inference` | Reranker for document search |
 | `ghcr.io/speaches-ai/speaches` | Speech-to-text (Whisper) |
 | `ghcr.io/remsky/kokoro-fastapi-gpu` | Text-to-speech (Kokoro) |
