@@ -44,7 +44,7 @@ This page summarizes the hardware, the architecture, and the engineering and sec
 | **Offensive security** | Isolated red-team lab for penetration testing and AI red-teaming (garak, promptfoo, PyRIT, PentAGI, ARTEX), with an Active Directory attack range and practice targets for web, API, Linux and Kubernetes attacks |
 | **Containers** | Docker Compose stacks, socket-proxy isolation, health checks, image pinning and rollback by tag |
 | **Kubernetes and GitOps** | A 3-node k3s cluster reconciled from Git by Flux; Docker Compose stacks deployed from Git by Komodo; self-hosted Forgejo with secret scanning before configs are committed |
-| **AI / ML infrastructure** | Self-hosted LLMs on Ollama, an LLM gateway with per-app keys and fallbacks, observability with Langfuse, RAG over a document library, OCR, speech-to-text and text-to-speech, MCP tool servers |
+| **AI / ML infrastructure** | Self-hosted LLMs on llama.cpp and Ollama, model evaluation and tuning, an LLM gateway with per-app keys and fallbacks, observability with Langfuse, RAG over a document library, OCR, speech-to-text and text-to-speech, MCP tool servers |
 | **Cloud and IaC** | Terraform for AWS, Azure and GCP; CloudTrail, Config, Azure Policy, org policies; budget kill switches; CI with tflint and Checkov |
 | **Automation** | n8n workflows with human-in-the-loop approvals over Discord, scheduled jobs, webhook integrations |
 | **AI agent security** | Threat modeling for prompt injection, least-privilege tool access, human approval for changes, and advisory and source-code review before adopting new software |
@@ -93,7 +93,7 @@ flowchart TB
   end
 
   subgraph GPU1["chaoticai · RTX 3090"]
-    M1["Main assistant model"]
+    M1["Main assistant model<br/>Qwen4 on llama.cpp"]
   end
 
   subgraph GPU2["chaoticai2 · RTX 3090"]
@@ -280,7 +280,10 @@ Each automation has its own account with only the access it needs: one can write
 
 A private assistant ("Jarvis") that runs entirely on local hardware:
 
-- **Models:** open-weight models on Ollama across the two RTX 3090s, covering chat, vision, embeddings, OCR, coding and long-form research. A CPU fallback runs on the hub.
+- **Main model:** Qwen4-35B-A3B, a mixture-of-experts model, runs on llama.cpp on its own RTX 3090. It's too big for the card, so an 11.5 GB lookup table that is rarely read stays in system memory.
+- **Other models:** Ollama and llama-swap on the second RTX 3090 cover vision, embeddings, OCR, coding and long-form research. If the main model is down, the gateway switches to a backup there, then to a CPU fallback on the hub.
+- **Choosing the model:** I compared it with the previous model, `gpt-oss:20b`, on 27 assistant jobs run three times each, with simulated tool results. The jobs covered tool use, multi-step troubleshooting, long logs and an instruction hidden in a ticket. Qwen4 passed 76 of 81 automatic checks against 65, and ignored the hidden instruction every time.
+- **Tuning:** speculative decoding, where the model drafts a few tokens ahead and then checks them, was the main change that cut a typical job from 2.4 to 1.6 seconds with the same score. Turning off the model's reasoning was faster still, but it began inventing readings, so it stayed on.
 - **Older hardware:** a Tesla K40c, a 2013 card that current Ollama no longer supports, runs a 12B model through a community Ollama fork that I rebuilt for it. It writes about 45% faster than the rack servers' CPUs (13.1 vs 9.0 tokens/s).
 - **Gateway:** LiteLLM routes requests by alias, with per-app keys, fallback chains and Langfuse tracing.
 - **Tools:** a ContextForge MCP gateway federates the tool servers (homelab status, science and math, document library, research, automation, read-only NAS and SIEM queries). Each client gets a scoped token.
@@ -367,7 +370,7 @@ The images behind the homelab's services: 69 in production, plus 25 used only in
 
 | Image | What it does |
 |---|---|
-| `ollama/ollama` | Runs the local language, vision and embedding models |
+| `ollama/ollama` | Runs the local language, vision and embedding models. Its llama.cpp server also runs the assistant's main model |
 | `ghcr.io/mostlygeek/llama-swap` | Loads and unloads GPU models on demand |
 | `ghcr.io/berriai/litellm` | Model gateway: aliases, per-app keys and fallbacks |
 | `ghcr.io/open-webui/open-webui` | Chat web interface |
